@@ -816,6 +816,7 @@ static void DeleteHotkey(HWND hwnd) {
         g_selectedIndex = -1;
         SaveConfig();
         RegisterAll();
+        ShowRegistrationFailures(hwnd);
         InvalidateRect(hwnd, nullptr, FALSE);
     }
 }
