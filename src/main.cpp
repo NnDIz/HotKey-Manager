@@ -17,6 +17,7 @@
 #include <shellapi.h>
 #include <commdlg.h>
 #include <string>
+#include <algorithm>
 #include <vector>
 #include <fstream>
 #include <sstream>
@@ -138,13 +139,39 @@ static bool ParseCombo(const std::wstring& combo, UINT& mods, UINT& vk) {
 static void UnregisterAll() {
     for (auto& hk : g_hotkeys) UnregisterHotKey(g_hwnd, hk.id);
 }
+static std::vector<std::wstring> g_registrationFailures;
+
 static void RegisterAll() {
     UnregisterAll();
+    g_registrationFailures.clear();
     for (auto& hk : g_hotkeys) {
         if (!hk.enabled) continue;
-        if (!ParseCombo(hk.combo, hk.mods, hk.vk)) continue;
-        RegisterHotKey(g_hwnd, hk.id, hk.mods, hk.vk);
+        if (!ParseCombo(hk.combo, hk.mods, hk.vk)) {
+            g_registrationFailures.push_back(hk.name + L" — неверная комбинация");
+            continue;
+        }
+        if (!RegisterHotKey(g_hwnd, hk.id, hk.mods, hk.vk)) {
+            g_registrationFailures.push_back(
+                hk.name + L" (" + hk.combo + L"), код Windows " +
+                std::to_wstring(GetLastError()));
+        }
     }
+}
+
+static void ShowRegistrationFailures(HWND owner) {
+    if (g_registrationFailures.empty()) return;
+    std::wstring message = L"Не удалось зарегистрировать следующие сочетания клавиш:\n\n";
+    const size_t shown = (std::min)(g_registrationFailures.size(), size_t{8});
+    for (size_t i = 0; i < shown; ++i) {
+        message += L"• " + g_registrationFailures[i] + L"\n";
+    }
+    if (g_registrationFailures.size() > shown) {
+        message += L"…и ещё " +
+            std::to_wstring(g_registrationFailures.size() - shown) + L".\n";
+    }
+    message += L"Измените конфликтующие сочетания в настройках.";
+    MessageBoxW(owner, message.c_str(), L"HotKey Manager — проблемы регистрации",
+        MB_OK | MB_ICONWARNING);
 }
 
 // ---------------- Действия ----------------
@@ -749,6 +776,7 @@ static void AddHotkey(HWND hwnd) {
         g_hotkeys.push_back(hk);
         SaveConfig();
         RegisterAll();
+        ShowRegistrationFailures(hwnd);
         g_scrollOffset = 0;
         InvalidateRect(hwnd, nullptr, FALSE);
     }
@@ -769,6 +797,7 @@ static void EditHotkey(HWND hwnd) {
         hk.value = st.value;
         SaveConfig();
         RegisterAll();
+        ShowRegistrationFailures(hwnd);
         InvalidateRect(hwnd, nullptr, FALSE);
     }
 }
@@ -787,6 +816,7 @@ static void DeleteHotkey(HWND hwnd) {
         g_selectedIndex = -1;
         SaveConfig();
         RegisterAll();
+        ShowRegistrationFailures(hwnd);
         InvalidateRect(hwnd, nullptr, FALSE);
     }
 }
@@ -1004,6 +1034,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
 
     ShowWindow(hwnd, nCmdShow);
     UpdateWindow(hwnd);
+    ShowRegistrationFailures(hwnd);
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0)) {
